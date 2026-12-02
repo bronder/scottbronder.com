@@ -7,7 +7,6 @@ Needs Microsoft Edge (or Chrome) and Pillow (pip install pillow).
 import os
 import subprocess
 import sys
-import tempfile
 
 from PIL import Image
 
@@ -17,6 +16,7 @@ SITES = {
     "dean-cascione": "https://deancascione.com",
     "bello-automotive": "https://belloautomotive.com",
     "double-slop": "https://doubleslop.com",
+    "retire-me-off": "https://retirement.scottbronder.com",
 }
 
 # Optional crop per site, as fractions of the capture: (left, top, right, bottom).
@@ -37,51 +37,63 @@ WIDTH, HEIGHT = 1280, 800  # capture size
 SAVE_WIDTH = 720  # cards are never wider than ~720px; 2x covers a 360px phone card
 
 
-def browser():
-    for path in BROWSERS:
-        if os.path.exists(path):
-            return path
-    sys.exit("No Edge or Chrome found.")
-
-
-def capture(exe, slug, url):
-    with tempfile.TemporaryDirectory() as tmp:
-        png = os.path.join(tmp, "shot.png")
-        subprocess.run(
-            [
-                exe,
-                "--headless=new",
-                "--disable-gpu",
-                "--hide-scrollbars",
-                "--mute-audio",
-                "--no-first-run",
-                f"--user-data-dir={os.path.join(tmp, 'profile')}",
-                f"--window-size={WIDTH},{HEIGHT}",
-                "--virtual-time-budget=8000",
-                f"--screenshot={png}",
-                url,
-            ],
-            check=True,
-            timeout=90,
-            capture_output=True,
-        )
-        img = Image.open(png).convert("RGB")
-        if slug in CROPS:
-            l, t, r, b = CROPS[slug]
-            img = img.crop((round(l * img.width), round(t * img.height), round(r * img.width), round(b * img.height)))
-        width = min(SAVE_WIDTH, img.width)
-        img = img.resize((width, round(width * img.height / img.width)), Image.LANCZOS)
-        dest = os.path.join(OUT, f"{slug}.webp")
-        img.save(dest, "WEBP", quality=72, method=6)
-        print(f"{slug}: {os.path.getsize(dest) // 1024} KB")
+def capture(slug, url):
+    # scratch lives under the repo, not %TEMP% (pending-delete dirs make Edge
+    # write nothing). Each browser gets its own flat throwaway profile; when a
+    # browser exits without writing — Edge does this whenever a normal Edge
+    # session is already running — we fall through to the next (Chrome keeps
+    # working in that situation).
+    scratch = os.path.join(ROOT, ".capture-tmp", slug)
+    png = os.path.join(scratch, "shot.png")
+    os.makedirs(scratch, exist_ok=True)
+    wrote = False
+    for exe in BROWSERS:
+        if not os.path.exists(exe):
+            continue
+        profile = os.path.join(scratch, os.path.basename(os.path.dirname(os.path.dirname(exe))).lower())
+        os.makedirs(profile, exist_ok=True)
+        try:
+            subprocess.run(
+                [
+                    exe,
+                    "--headless=new",
+                    "--disable-gpu",
+                    "--hide-scrollbars",
+                    "--mute-audio",
+                    "--no-first-run",
+                    f"--user-data-dir={profile}",
+                    f"--window-size={WIDTH},{HEIGHT}",
+                    "--virtual-time-budget=8000",
+                    f"--screenshot={png}",
+                    url,
+                ],
+                check=True,
+                timeout=90,
+                capture_output=True,
+            )
+        except subprocess.CalledProcessError:
+            continue
+        if os.path.exists(png):
+            wrote = True
+            break
+    if not wrote:
+        sys.exit(f"{slug}: no browser wrote a screenshot (scratch: {scratch})")
+    img = Image.open(png).convert("RGB")
+    if slug in CROPS:
+        l, t, r, b = CROPS[slug]
+        img = img.crop((round(l * img.width), round(t * img.height), round(r * img.width), round(b * img.height)))
+    width = min(SAVE_WIDTH, img.width)
+    img = img.resize((width, round(width * img.height / img.width)), Image.LANCZOS)
+    dest = os.path.join(OUT, f"{slug}.webp")
+    img.save(dest, "WEBP", quality=72, method=6)
+    print(f"{slug}: {os.path.getsize(dest) // 1024} KB")
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    exe = browser()
     slugs = sys.argv[1:] or list(SITES)
     for slug in slugs:
-        capture(exe, slug, SITES[slug])
+        capture(slug, SITES[slug])
 
 
 if __name__ == "__main__":

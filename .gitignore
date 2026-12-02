@@ -5,3 +5,6 @@
 # Python
 __pycache__/
 *.pyc
+
+# capture-work.py scratch (Edge writes nothing from %TEMP% on this machine)
+.capture-tmp/
