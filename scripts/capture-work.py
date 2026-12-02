@@ -16,7 +16,8 @@ SITES = {
     "dean-cascione": "https://deancascione.com",
     "bello-automotive": "https://belloautomotive.com",
     "double-slop": "https://doubleslop.com",
-    "retire-me-off": "https://retirement.scottbronder.com",
+    "retire-me-off": "https://retirement.meoff.dev",
+    "me-off": "https://meoff.dev",
 }
 
 # Optional crop per site, as fractions of the capture: (left, top, right, bottom).
